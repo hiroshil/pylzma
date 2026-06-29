@@ -1,0 +1,175 @@
+# .github/workflows/ci.yml
+name: CI
+
+on:
+  push:
+    branches:
+      - "**"
+  pull_request:
+    branches:
+      - "**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-wheel-and-test:
+    name: Debian trixie / Python 3 / wheel
+    runs-on: ubuntu-latest
+
+    env:
+      PYVER: "3"
+      TRAVIS_OS_NAME: linux
+      CC: /usr/lib/ccache/gcc
+      CXX: /usr/lib/ccache/g++
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Patch missing LZMA SDK sources
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          setup_py = Path("setup.py")
+          text = setup_py.read_text()
+
+          candidates = [
+              "src/sdk/C/7zStream.c",
+              "src/sdk/C/Aes.c",
+              "src/sdk/C/AesOpt.c",
+              "src/sdk/C/Bcj2.c",
+              "src/sdk/C/Bra.c",
+              "src/sdk/C/Bra86.c",
+              "src/sdk/C/BraIA64.c",
+              "src/sdk/C/CpuArch.c",
+              "src/sdk/C/Delta.c",
+              "src/sdk/C/LzFind.c",
+              "src/sdk/C/LzFindOpt.c",
+              "src/sdk/C/LzmaDec.c",
+              "src/sdk/C/LzmaEnc.c",
+              "src/sdk/C/Lzma2Dec.c",
+              "src/sdk/C/Lzma2Enc.c",
+              "src/sdk/C/Sha256.c",
+              "src/sdk/C/Sha256Opt.c",
+              "src/sdk/C/SwapBytes.c",
+              "src/sdk/C/Ppmd7.c",
+              "src/sdk/C/Ppmd7Dec.c",
+          ]
+
+          existing = [src for src in candidates if Path(src).is_file()]
+          missing = [src for src in candidates if not Path(src).is_file()]
+
+          replacement = "lzma_files = (\n"
+          replacement += "".join(f"    '{src}',\n" for src in existing)
+          replacement += ")"
+
+          pattern = re.compile(
+              r"lzma_files\s*=\s*\((?:.|\n)*?\)\s*if ENABLE_COMPATIBILITY:",
+              re.MULTILINE,
+          )
+
+          new_text, count = pattern.subn(
+              replacement + "\n\nif ENABLE_COMPATIBILITY:",
+              text,
+              count=1,
+          )
+
+          if count != 1:
+              raise SystemExit("Could not replace lzma_files block in setup.py")
+
+          setup_py.write_text(new_text)
+
+          print("Using SDK sources:")
+          for src in existing:
+              print("  +", src)
+
+          print("Skipped absent optional SDK sources:")
+          for src in missing:
+              print("  -", src)
+          PY
+
+      - name: Prepare cache directories
+        run: |
+          mkdir -p "$HOME/.ccache" "$HOME/.downloads"
+
+      - name: Cache ccache and downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.ccache
+            ~/.downloads
+          key: ${{ runner.os }}-debian-trixie-pylzma-${{ github.run_id }}
+          restore-keys: |
+            ${{ runner.os }}-debian-trixie-pylzma-
+
+      - name: Build wheel and run tests in Debian trixie container
+        run: |
+          docker run --rm \
+            -v "$PWD:/work" \
+            -v "$HOME/.ccache:/root/.ccache" \
+            -v "$HOME/.downloads:/root/.downloads" \
+            -w /work \
+            -e PYVER="$PYVER" \
+            -e TRAVIS_OS_NAME="$TRAVIS_OS_NAME" \
+            -e CC="$CC" \
+            -e CXX="$CXX" \
+            -e RUNNER_UID="$(id -u)" \
+            -e RUNNER_GID="$(id -g)" \
+            debian:trixie \
+            bash -lc '
+              set -euo pipefail
+
+              apt-get update
+              apt-get install -y --no-install-recommends \
+                ca-certificates \
+                wget \
+                build-essential \
+                ccache \
+                binutils \
+                python3 \
+                python3-dev \
+                python3-pip \
+                python3-setuptools \
+                python3-wheel \
+                python3-build \
+                python3-venv
+
+              python3 --version
+              gcc --version | head -n 1
+              ccache --version | head -n 1
+
+              rm -rf build dist *.egg-info
+
+              bash ./scripts/ci-install.sh
+
+              python3 -m build --wheel --no-isolation
+
+              python3 -m venv /tmp/pylzma-test-venv
+              . /tmp/pylzma-test-venv/bin/activate
+
+              python -m pip install --no-index --find-links=dist pylzma
+
+              python -c "import pylzma; print(pylzma.__file__)"
+
+              python -c "import sys, unittest; unittest.makeSuite = unittest.defaultTestLoader.loadTestsFromTestCase; import tests; r = unittest.TextTestRunner(verbosity=2).run(tests.suite()); sys.exit(0 if r.wasSuccessful() else 1)"
+
+              ls -lah dist
+
+              chown -R "$RUNNER_UID:$RUNNER_GID" \
+                /work/dist \
+                /work/build \
+                /root/.ccache \
+                /root/.downloads || true
+            '
+
+      - name: Upload wheel artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pylzma-wheel-debian-trixie-python3
+          path: dist/*.whl
+          if-no-files-found: error
+          retention-days: 14
