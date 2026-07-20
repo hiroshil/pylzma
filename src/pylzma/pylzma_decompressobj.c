@@ -64,7 +64,7 @@ pylzma_decomp_decompress(CDecompressionObject *self, PyObject *args)
     PyObject *result=NULL;
     unsigned char *data;
     Byte *next_in, *next_out;
-    int length, res, bufsize=BLOCK_SIZE;
+    pylzma_parse_length_t length, res, bufsize=BLOCK_SIZE;
     SizeT avail_in;
     SizeT inProcessed, outProcessed;
     ELzmaStatus status;
@@ -331,19 +331,17 @@ pylzma_decomp_dealloc(CDecompressionObject *self)
 {
     LzmaDec_Free(&self->state, &allocator);
     FREE_AND_NULL(self->unconsumed_tail);
-    self->ob_type->tp_free((PyObject*) self);
+    Py_TYPE(self)->tp_free((PyObject*) self);
 }
 
 PyTypeObject
 CDecompressionObject_Type = {
-    //PyObject_HEAD_INIT(&PyType_Type)
-    PyObject_HEAD_INIT(NULL)
-    0,
+    PyVarObject_HEAD_INIT(NULL, 0)
     "pylzma.decompressobj",              /* char *tp_name; */
     sizeof(CDecompressionObject),        /* int tp_basicsize; */
     0,                                   /* int tp_itemsize;       // not used much */
     (destructor)pylzma_decomp_dealloc,   /* destructor tp_dealloc; */
-    NULL,                                /* printfunc  tp_print;   */
+    PYLZMA_TP_PRINT,                    /* printfunc/tp_vectorcall_offset */
     NULL,                                /* getattrfunc  tp_getattr; // __getattr__ */
     NULL,                                /* setattrfunc  tp_setattr;  // __setattr__ */
     NULL,                                /* cmpfunc  tp_compare;  // __cmp__ */

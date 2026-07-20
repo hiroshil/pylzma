@@ -27,8 +27,33 @@
 #define ___PYLZMA__H___
 
 #include <Python.h>
+#include <stdlib.h>
 
 #include "../sdk/Types.h"
+
+
+#if PY_MAJOR_VERSION >= 3
+#define PyString_Check PyBytes_Check
+#define PyString_AS_STRING PyBytes_AS_STRING
+#define PyString_GET_SIZE PyBytes_GET_SIZE
+#define PyString_FromString PyBytes_FromString
+#define PyString_FromStringAndSize PyBytes_FromStringAndSize
+#define _PyString_Resize _PyBytes_Resize
+#endif
+
+#if defined(PY_SSIZE_T_CLEAN)
+typedef Py_ssize_t pylzma_parse_length_t;
+#define PARSE_LENGTH_TYPE Py_ssize_t
+#else
+typedef int pylzma_parse_length_t;
+#define PARSE_LENGTH_TYPE int
+#endif
+
+#if PY_VERSION_HEX >= 0x03080000
+#define PYLZMA_TP_PRINT 0
+#else
+#define PYLZMA_TP_PRINT NULL
+#endif
 
 #ifndef min
 #define min(a, b) ((a) < (b) ? (a) : (b))

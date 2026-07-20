@@ -42,7 +42,8 @@ pylzma_decompress(PyObject *self, PyObject *args, PyObject *kwargs)
 {
     unsigned char *data;
     Byte *tmp;
-    int length, bufsize=BLOCK_SIZE, avail, totallength=-1;
+    pylzma_parse_length_t length;
+    int bufsize=BLOCK_SIZE, avail, totallength=-1;
     PyObject *result=NULL;
     CLzmaDec state;
     ELzmaStatus status;

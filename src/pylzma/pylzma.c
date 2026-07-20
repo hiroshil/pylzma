@@ -24,7 +24,6 @@
  */
 
 #include <Python.h>
-#include <cStringIO.h>
 
 #include "../sdk/7zVersion.h"
 
@@ -62,51 +61,86 @@ static void *Alloc(void *p, size_t size) { p = p; return malloc(size); }
 static void Free(void *p, void *address) { p = p; free(address); }
 ISzAlloc allocator = { Alloc, Free };
 
-PyMODINIT_FUNC
-initpylzma(void)
+static int
+pylzma_add_type(PyObject *module, const char *name, PyTypeObject *type)
+{
+    if (PyType_Ready(type) < 0)
+        return -1;
+    Py_INCREF(type);
+    if (PyModule_AddObject(module, name, (PyObject *)type) < 0) {
+        Py_DECREF(type);
+        return -1;
+    }
+    return 0;
+}
+
+static PyObject *
+pylzma_module_create(void)
 {
     PyObject *m;
 
     CDecompressionObject_Type.tp_new = PyType_GenericNew;
-    if (PyType_Ready(&CDecompressionObject_Type) < 0)
-        return;
-#if 0
-    CCompressionObject_Type.tp_new = PyType_GenericNew;
-    if (PyType_Ready(&CCompressionObject_Type) < 0)
-        return;
-#endif
     CCompressionFileObject_Type.tp_new = PyType_GenericNew;
-    if (PyType_Ready(&CCompressionFileObject_Type) < 0)
-        return;
+#ifdef WITH_COMPAT
+    CCompatDecompressionObject_Type.tp_new = PyType_GenericNew;
+#endif
 
+#if PY_MAJOR_VERSION >= 3
+    static struct PyModuleDef moduledef = {
+        PyModuleDef_HEAD_INIT,
+        "pylzma",
+        "Python bindings for LZMA SDK 4.65",
+        -1,
+        methods,
+        NULL,
+        NULL,
+        NULL,
+        NULL
+    };
+    m = PyModule_Create(&moduledef);
+#else
     m = Py_InitModule("pylzma", methods);
+#endif
+    if (m == NULL)
+        return NULL;
 
-    Py_INCREF(&CDecompressionObject_Type);
-    PyModule_AddObject(m, "decompressobj", (PyObject *)&CDecompressionObject_Type);
-#if 0
-    Py_INCREF(&CCompressionObject_Type);
-    PyModule_AddObject(m, "compressobj", (PyObject *)&CCompressionObject_Type);
-#endif   
-    Py_INCREF(&CCompressionFileObject_Type);
-    PyModule_AddObject(m, "compressfile", (PyObject *)&CCompressionFileObject_Type);
-
-    PyModule_AddIntConstant(m, "SDK_VER_MAJOR", MY_VER_MAJOR);
-    PyModule_AddIntConstant(m, "SDK_VER_MINOR", MY_VER_MINOR);
-    PyModule_AddIntConstant(m, "SDK_VER_BUILD ", MY_VER_BUILD);
-    PyModule_AddStringConstant(m, "SDK_VERSION", MY_VERSION);
-    PyModule_AddStringConstant(m, "SDK_DATE", MY_DATE);
-    PyModule_AddStringConstant(m, "SDK_COPYRIGHT", MY_COPYRIGHT);
-    PyModule_AddStringConstant(m, "SDK_VERSION_COPYRIGHT_DATE", MY_VERSION_COPYRIGHT_DATE);
-
-    PycString_IMPORT;
-
-#if defined(WITH_THREAD)
-    PyEval_InitThreads();
-
-#if !defined(PYLZMA_USE_GILSTATE)
-    /* Save the current interpreter, so compressing file objects works. */
-    _pylzma_interpreterState = PyThreadState_Get()->interp;
+    if (pylzma_add_type(m, "decompressobj", &CDecompressionObject_Type) < 0)
+        goto error;
+    if (pylzma_add_type(m, "compressfile", &CCompressionFileObject_Type) < 0)
+        goto error;
+#ifdef WITH_COMPAT
+    if (pylzma_add_type(m, "_decompressobj_compat_type", &CCompatDecompressionObject_Type) < 0)
+        goto error;
 #endif
 
-#endif
+    if (PyModule_AddIntConstant(m, "SDK_VER_MAJOR", MY_VER_MAJOR) < 0 ||
+        PyModule_AddIntConstant(m, "SDK_VER_MINOR", MY_VER_MINOR) < 0 ||
+        PyModule_AddIntConstant(m, "SDK_VER_BUILD", MY_VER_BUILD) < 0 ||
+        PyModule_AddStringConstant(m, "SDK_VERSION", MY_VERSION) < 0 ||
+        PyModule_AddStringConstant(m, "SDK_DATE", MY_DATE) < 0 ||
+        PyModule_AddStringConstant(m, "SDK_COPYRIGHT", MY_COPYRIGHT) < 0 ||
+        PyModule_AddStringConstant(m, "SDK_VERSION_COPYRIGHT_DATE", MY_VERSION_COPYRIGHT_DATE) < 0 ||
+        PyModule_AddStringConstant(m, "ENCODER_SDK_VERSION", "4.65") < 0 ||
+        PyModule_AddStringConstant(m, "ENCODER_SDK_DATE", "2009-02-03") < 0)
+        goto error;
+
+    return m;
+
+error:
+    Py_DECREF(m);
+    return NULL;
 }
+
+#if PY_MAJOR_VERSION >= 3
+PyMODINIT_FUNC
+PyInit_pylzma(void)
+{
+    return pylzma_module_create();
+}
+#else
+PyMODINIT_FUNC
+initpylzma(void)
+{
+    (void)pylzma_module_create();
+}
+#endif

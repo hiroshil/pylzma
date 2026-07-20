@@ -103,7 +103,7 @@ PythonInStream_Read(void *p, void *buf, size_t *size)
     SRes res;
     
     START_BLOCK_THREADS
-    data = PyObject_CallMethod(self->file, "read", "i", toread);
+    data = PyObject_CallMethod(self->file, "read", "n", (Py_ssize_t)toread);
     if (data == NULL) {
         PyErr_Print();
         res = SZ_ERROR_READ;

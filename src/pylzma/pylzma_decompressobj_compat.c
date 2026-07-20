@@ -1,7 +1,7 @@
 /*
  * Python Bindings for LZMA
  *
- * Copyright (c) 2004-2010 by Joachim Bauch, mail@joachim-bauch.de
+ * Copyright (c) 2004-2015 by Joachim Bauch, mail@joachim-bauch.de
  * 7-Zip Copyright (C) 1999-2010 Igor Pavlov
  * LZMA SDK Copyright (C) 1999-2010 Igor Pavlov
  *
@@ -9,21 +9,22 @@
  * modify it under the terms of the GNU Lesser General Public
  * License as published by the Free Software Foundation; either
  * version 2.1 of the License, or (at your option) any later version.
- * 
+ *
  * This library is distributed in the hope that it will be useful,
  * but WITHOUT ANY WARRANTY; without even the implied warranty of
  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
  * Lesser General Public License for more details.
- * 
+ *
  * You should have received a copy of the GNU Lesser General Public
  * License along with this library; if not, write to the Free Software
  * Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
- * 
+ *
  * $Id$
  *
  */
 
 #include <Python.h>
+#include <structmember.h>
 
 #include "pylzma.h"
 #include "pylzma_decompress_compat.h"
@@ -37,9 +38,12 @@ static PyObject *pylzma_decomp_decompress(CCompatDecompressionObject *self, PyOb
 {
     PyObject *result=NULL;
     char *data;
-    int length, old_length, start_total_out, res, max_length=BLOCK_SIZE;
-    
-    if (!PyArg_ParseTuple(args, "s#|i", &data, &length, &max_length))
+    PARSE_LENGTH_TYPE length, old_length;
+    PY_LONG_LONG start_total_out;
+    int res;
+    PY_LONG_LONG max_length=BLOCK_SIZE;
+
+    if (!PyArg_ParseTuple(args, "s#|L", &data, &length, &max_length))
         return NULL;
 
     if (max_length < 0)
@@ -47,7 +51,7 @@ static PyObject *pylzma_decomp_decompress(CCompatDecompressionObject *self, PyOb
         PyErr_SetString(PyExc_ValueError, "bufsize must be greater than zero");
         return NULL;
     }
-    
+
     start_total_out = self->stream.totalOut;
     if (self->unconsumed_length > 0) {
         self->unconsumed_tail = (char *)realloc(self->unconsumed_tail, self->unconsumed_length + length);
@@ -55,43 +59,43 @@ static PyObject *pylzma_decomp_decompress(CCompatDecompressionObject *self, PyOb
         memcpy(self->stream.next_in + self->unconsumed_length, data, length);
     } else
         self->stream.next_in = (Byte *)data;
-    
+
     self->stream.avail_in = self->unconsumed_length + length;
-    
+
     if (max_length && max_length < length)
         length = max_length;
-    
-    if (!(result = PyString_FromStringAndSize(NULL, length)))
+
+    if (!(result = PyBytes_FromStringAndSize(NULL, length)))
         return NULL;
-    
-    self->stream.next_out = (unsigned char *)PyString_AS_STRING(result);
+
+    self->stream.next_out = (unsigned char *) PyBytes_AS_STRING(result);
     self->stream.avail_out = length;
-    
+
     Py_BEGIN_ALLOW_THREADS
     res = lzmaCompatDecode(&self->stream);
     Py_END_ALLOW_THREADS
-    
+
     while (res == LZMA_OK && self->stream.avail_out == 0)
     {
         if (max_length && length >= max_length)
             break;
-        
+
         old_length = length;
         length <<= 1;
         if (max_length && length > max_length)
             length = max_length;
-        
-        if (_PyString_Resize(&result, length) < 0)
+
+        if (_PyBytes_Resize(&result, length) < 0)
             goto exit;
-        
+
         self->stream.avail_out = length - old_length;
-        self->stream.next_out = (Byte *)PyString_AS_STRING(result) + old_length;
-        
+        self->stream.next_out = (Byte *) PyBytes_AS_STRING(result) + old_length;
+
         Py_BEGIN_ALLOW_THREADS
         res = lzmaCompatDecode(&self->stream);
         Py_END_ALLOW_THREADS
     }
-        
+
     if (res == LZMA_NOT_ENOUGH_MEM) {
         // out of memory during decompression
         PyErr_NoMemory();
@@ -114,7 +118,7 @@ static PyObject *pylzma_decomp_decompress(CCompatDecompressionObject *self, PyOb
         {
             if (self->stream.avail_in != self->unconsumed_length)
                 self->unconsumed_tail = (char *)realloc(self->unconsumed_tail, self->stream.avail_in);
-            
+
             if (!self->unconsumed_tail) {
                 PyErr_NoMemory();
                 DEC_AND_NULL(result);
@@ -134,18 +138,18 @@ static PyObject *pylzma_decomp_decompress(CCompatDecompressionObject *self, PyOb
     */
     if (res == LZMA_STREAM_END) {
         Py_XDECREF(self->unused_data);  /* Free original empty string */
-        self->unused_data = PyString_FromStringAndSize((char *)self->stream.next_in, self->stream.avail_in);
+        self->unused_data = PyBytes_FromStringAndSize((char *) self->stream.next_in, self->stream.avail_in);
         if (self->unused_data == NULL) {
             PyErr_NoMemory();
             DEC_AND_NULL(result);
             goto exit;
         }
     }
-    
-    _PyString_Resize(&result, self->stream.totalOut - start_total_out);
-    
+
+    _PyBytes_Resize(&result, self->stream.totalOut - start_total_out);
+
 exit:
-    return result;    
+    return result;
 }
 
 static const char doc_decomp_reset[] = \
@@ -154,21 +158,21 @@ static const char doc_decomp_reset[] = \
 static PyObject *pylzma_decomp_reset(CCompatDecompressionObject *self, PyObject *args)
 {
     PyObject *result=NULL;
-    
+
     if (!PyArg_ParseTuple(args, ""))
         return NULL;
-    
+
     lzmaCompatInit(&self->stream);
     FREE_AND_NULL(self->unconsumed_tail);
     self->unconsumed_length = 0;
-    
+
     Py_DECREF(self->unused_data);
-    self->unused_data = PyString_FromString("");
+    self->unused_data = PyBytes_FromString("");
     CHECK_NULL(self->unused_data);
-    
+
     result = Py_None;
     Py_XINCREF(result);
-    
+
 exit:
     return result;
 }
@@ -187,33 +191,20 @@ static void pylzma_decomp_dealloc(CCompatDecompressionObject *self)
     PyObject_Del(self);
 }
 
-static PyObject *pylzma_decomp_getattr(CCompatDecompressionObject *self, char *attrname)
-{
-    if (strcmp(attrname, "unused_data") == 0) {
-        Py_INCREF(self->unused_data);
-        return self->unused_data;
-    } else
-        return Py_FindMethod(pylzma_decomp_compat_methods, (PyObject *)self, attrname);
-}
+PyMemberDef pylzma_decomp_compat_members[] = {
+    {"unused_data", T_OBJECT_EX, offsetof(CCompatDecompressionObject, unused_data), READONLY, NULL},
+    {NULL},
+};
 
-static int pylzma_decomp_setattr(CCompatDecompressionObject *self, char *attrname, PyObject *value)
-{
-    // disable setting of attributes
-    PyErr_Format(PyExc_AttributeError, "no attribute named '%s'", attrname);
-    return -1;
-}
-
-PyTypeObject CompatDecompressionObject_Type = {
-  //PyObject_HEAD_INIT(&PyType_Type)
-  PyObject_HEAD_INIT(NULL)
-  0,
+PyTypeObject CCompatDecompressionObject_Type = {
+  PyVarObject_HEAD_INIT(NULL, 0)
   "LZMACompatDecompress",              /* char *tp_name; */
   sizeof(CCompatDecompressionObject),  /* int tp_basicsize; */
   0,                                   /* int tp_itemsize;       // not used much */
   (destructor)pylzma_decomp_dealloc,   /* destructor tp_dealloc; */
-  NULL,                                /* printfunc  tp_print;   */
-  (getattrfunc)pylzma_decomp_getattr,  /* getattrfunc  tp_getattr; // __getattr__ */
-  (setattrfunc)pylzma_decomp_setattr,  /* setattrfunc  tp_setattr;  // __setattr__ */
+  PYLZMA_TP_PRINT,                     /* printfunc  tp_print;   */
+  NULL,                                /* getattrfunc  tp_getattr; // __getattr__ */
+  NULL,                                /* setattrfunc  tp_setattr;  // __setattr__ */
   NULL,                                /* cmpfunc  tp_compare;  // __cmp__ */
   NULL,                                /* reprfunc  tp_repr;    // __repr__ */
   NULL,                                /* PyNumberMethods *tp_as_number; */
@@ -222,6 +213,28 @@ PyTypeObject CompatDecompressionObject_Type = {
   NULL,                                /* hashfunc tp_hash;     // __hash__ */
   NULL,                                /* ternaryfunc tp_call;  // __call__ */
   NULL,                                /* reprfunc tp_str;      // __str__ */
+  NULL,                                /* tp_getattro*/
+  NULL,                                /* tp_setattro*/
+  NULL,                                /* tp_as_buffer*/
+  Py_TPFLAGS_DEFAULT,                  /* tp_flags*/
+  "Compat decompression class",        /* tp_doc */
+  NULL,                                /* tp_traverse */
+  NULL,                                /* tp_clear */
+  NULL,                                /* tp_richcompare */
+  0,                                   /* tp_weaklistoffset */
+  NULL,                                /* tp_iter */
+  NULL,                                /* tp_iternext */
+  pylzma_decomp_compat_methods,        /* tp_methods */
+  pylzma_decomp_compat_members,        /* tp_members */
+  NULL,                                /* tp_getset */
+  NULL,                                /* tp_base */
+  NULL,                                /* tp_dict */
+  NULL,                                /* tp_descr_get */
+  NULL,                                /* tp_descr_set */
+  0,                                   /* tp_dictoffset */
+  NULL,                                /* tp_init */
+  NULL,                                /* tp_alloc */
+  NULL,                                /* tp_new */
 };
 
 const char doc_decompressobj_compat[] = \
@@ -230,29 +243,29 @@ const char doc_decompressobj_compat[] = \
 PyObject *pylzma_decompressobj_compat(PyObject *self, PyObject *args)
 {
     CCompatDecompressionObject *result=NULL;
-    
+
     if (!PyArg_ParseTuple(args, ""))
         goto exit;
-    
-    result = PyObject_New(CCompatDecompressionObject, &CompatDecompressionObject_Type);
+
+    result = PyObject_New(CCompatDecompressionObject, &CCompatDecompressionObject_Type);
     CHECK_NULL(result);
-    
+
     result->unconsumed_tail = NULL;
     result->unconsumed_length = 0;
 
-    result->unused_data = PyString_FromString("");
+    result->unused_data = PyBytes_FromString("");
     if (result->unused_data == NULL)
     {
         PyErr_NoMemory();
         PyObject_Del(result);
         result = NULL;
         goto exit;
-    }    
-    
+    }
+
     memset(&result->stream, 0, sizeof(result->stream));
     lzmaCompatInit(&result->stream);
-    
+
 exit:
-    
+
     return (PyObject *)result;
 }

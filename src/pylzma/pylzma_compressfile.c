@@ -24,7 +24,6 @@
  */
 
 #include <Python.h>
-#include <cStringIO.h>
 
 #include "../sdk/LzmaEnc.h"
 #include "../sdk/Types.h"
@@ -50,7 +49,7 @@ static PyObject *
 pylzma_compfile_read(CCompressionFileObject *self, PyObject *args)
 {
     PyObject *result = NULL;
-    int length, bufsize=0, res=SZ_OK;
+    pylzma_parse_length_t length, bufsize=0, res=SZ_OK;
     
     if (!PyArg_ParseTuple(args, "|i", &bufsize))
         return NULL;
@@ -101,7 +100,7 @@ pylzma_compfile_dealloc(CCompressionFileObject *self)
     if (self->outStream.data != NULL) {
         free(self->outStream.data);
     }
-    self->ob_type->tp_free((PyObject*)self);
+    Py_TYPE(self)->tp_free((PyObject*)self);
 }
 
 static int
@@ -146,14 +145,16 @@ pylzma_compfile_init(CCompressionFileObject *self, PyObject *args, PyObject *kwa
 #endif
     }
     
-    if (PyString_Check(inFile)) {
-        // create new cStringIO object from string
-        inFile = PycStringIO->NewInput(inFile);
-        if (inFile == NULL)
-        {
-            PyErr_NoMemory();
+    if (PyBytes_Check(inFile)) {
+        PyObject *io_module = PyImport_ImportModule("io");
+        PyObject *bytes_io = NULL;
+        if (io_module == NULL)
             return -1;
-        }
+        bytes_io = PyObject_CallMethod(io_module, "BytesIO", "O", inFile);
+        Py_DECREF(io_module);
+        if (bytes_io == NULL)
+            return -1;
+        inFile = bytes_io;
     } else if (!PyObject_HasAttrString(inFile, "read")) {
         PyErr_SetString(PyExc_ValueError, "first parameter must be a file-like object");
         return -1;
@@ -209,14 +210,12 @@ exit:
 
 PyTypeObject
 CCompressionFileObject_Type = {
-    //PyObject_HEAD_INIT(&PyType_Type)
-    PyObject_HEAD_INIT(NULL)
-    0,
+    PyVarObject_HEAD_INIT(NULL, 0)
     "pylzma.compressfile",                  /* char *tp_name; */
     sizeof(CCompressionFileObject),      /* int tp_basicsize; */
     0,                                   /* int tp_itemsize;       // not used much */
     (destructor)pylzma_compfile_dealloc, /* destructor tp_dealloc; */
-    NULL,                                /* printfunc  tp_print;   */
+    PYLZMA_TP_PRINT,                    /* printfunc/tp_vectorcall_offset */
     NULL,                                /* getattrfunc  tp_getattr; // __getattr__ */
     NULL,                                /* setattrfunc  tp_setattr;  // __setattr__ */
     NULL,                                /* cmpfunc  tp_compare;  // __cmp__ */
