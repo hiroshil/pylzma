@@ -3,10 +3,10 @@ name: Build SDK 4.65 wheel
 on:
   push:
     branches:
-      - "**"
+      - "patch-20072026-sdk2009"
   pull_request:
     branches:
-      - "**"
+      - "patch-20072026-sdk2009"
   workflow_dispatch:
 
 permissions:
