@@ -1,0 +1,64 @@
+name: Build SDK 4.65 wheel
+
+on:
+  push:
+    branches:
+      - "**"
+  pull_request:
+    branches:
+      - "**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-wheel-and-test:
+    name: Debian trixie / Python 3 / SDK 4.65
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build wheel and run tests
+        run: |
+          docker run --rm \
+            -v "$PWD:/work" \
+            -w /work \
+            -e RUNNER_UID="$(id -u)" \
+            -e RUNNER_GID="$(id -g)" \
+            debian:trixie \
+            bash -lc '
+              set -euo pipefail
+
+              apt-get update
+              apt-get install -y --no-install-recommends \
+                build-essential \
+                ca-certificates \
+                python3 \
+                python3-dev \
+                python3-pip \
+                python3-setuptools \
+                python3-venv \
+                python3-wheel
+
+              rm -rf build dist *.egg-info
+              python3 -m pip wheel . --no-deps --no-build-isolation -w dist
+
+              python3 -m venv /tmp/pylzma-test
+              . /tmp/pylzma-test/bin/activate
+              python -m pip install --no-index --find-links=dist pylzma
+              python -m unittest discover -s tests -p "test_sdk465.py" -v
+              python -c "import pylzma; assert pylzma.SDK_VERSION == \"4.65\"; print(pylzma.__file__)"
+
+              chown -R "$RUNNER_UID:$RUNNER_GID" /work/dist /work/build || true
+            '
+
+      - name: Upload wheel artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pylzma-sdk465-linux-wheel
+          path: dist/*.whl
+          if-no-files-found: error
+          retention-days: 14
